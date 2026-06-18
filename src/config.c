@@ -160,6 +160,31 @@ void config_free(ZpConfig *cfg) {
     memset(cfg, 0, sizeof(*cfg));
 }
 
+void config_reload(ZpConfig *cfg) {
+    char *saved_path = cfg->config_path ? strdup(cfg->config_path) : NULL;
+    char *saved_mode = cfg->default_mode ? strdup(cfg->default_mode) : NULL;
+
+    for (int i = 0; i < cfg->output_count; i++) {
+        free(cfg->outputs[i].name);
+        free(cfg->outputs[i].image_path);
+        free(cfg->outputs[i].mode);
+    }
+    cfg->output_count = 0;
+
+    free(cfg->config_path);
+    free(cfg->default_mode);
+    cfg->config_path = saved_path;
+    cfg->default_mode = saved_mode ? saved_mode : strdup("cover");
+
+    if (cfg->config_path) {
+        FILE *f = fopen(cfg->config_path, "r");
+        if (f) {
+            fclose(f);
+            config_merge_json(cfg, cfg->config_path);
+        }
+    }
+}
+
 void config_print(ZpConfig *cfg) {
     INFO("Config: mode=%s outputs=%d", cfg->default_mode, cfg->output_count);
     for (int i = 0; i < cfg->output_count; i++) {

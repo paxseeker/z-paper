@@ -21,6 +21,7 @@ typedef struct {
 } ZpConfig;
 
 int  config_parse(ZpConfig *cfg, int argc, char **argv);
+void config_reload(ZpConfig *cfg);
 void config_free(ZpConfig *cfg);
 void config_print(ZpConfig *cfg); // debug print
 
