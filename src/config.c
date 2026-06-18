@@ -154,10 +154,6 @@ int config_parse(ZpConfig *cfg, int argc, char **argv) {
 void config_save(ZpConfig *cfg) {
     if (!cfg->config_path || cfg->output_count == 0) return;
 
-    // Don't overwrite an existing file
-    FILE *check = fopen(cfg->config_path, "r");
-    if (check) { fclose(check); return; }
-
     // Ensure directory exists
     char dir[1024];
     snprintf(dir, sizeof(dir), "%s", cfg->config_path);
