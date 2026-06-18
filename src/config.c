@@ -107,6 +107,8 @@ int config_parse(ZpConfig *cfg, int argc, char **argv) {
         }
     }
 
+    cfg->has_cli = cli_output && cli_image;
+
     if (cli_output && cli_image) {
         OutputEntry *entry = NULL;
         for (int i = 0; i < cfg->output_count; i++) {
@@ -147,6 +149,50 @@ int config_parse(ZpConfig *cfg, int argc, char **argv) {
 
     z_cli_destroy(&cli);
     return 0;
+}
+
+void config_save(ZpConfig *cfg) {
+    if (!cfg->config_path || cfg->output_count == 0) return;
+
+    // Don't overwrite an existing file
+    FILE *check = fopen(cfg->config_path, "r");
+    if (check) { fclose(check); return; }
+
+    // Ensure directory exists
+    char dir[1024];
+    snprintf(dir, sizeof(dir), "%s", cfg->config_path);
+    char *slash = strrchr(dir, '/');
+    if (slash) {
+        *slash = '\0';
+        char cmd[2048];
+        snprintf(cmd, sizeof(cmd), "mkdir -p '%s'", dir);
+        system(cmd);
+    }
+
+    FILE *f = fopen(cfg->config_path, "w");
+    if (!f) {
+        WARN("Cannot write config: %s", cfg->config_path);
+        return;
+    }
+
+    fprintf(f, "{\n");
+    if (cfg->default_mode && strcmp(cfg->default_mode, "cover") != 0)
+        fprintf(f, "  \"mode\": \"%s\",\n", cfg->default_mode);
+    fprintf(f, "  \"outputs\": {\n");
+    for (int i = 0; i < cfg->output_count; i++) {
+        OutputEntry *e = &cfg->outputs[i];
+        fprintf(f, "    \"%s\": {\n", e->name);
+        fprintf(f, "      \"image\": \"%s\"", e->image_path ? e->image_path : "");
+        if (e->has_mode)
+            fprintf(f, ",\n      \"mode\": \"%s\"", e->mode);
+        fprintf(f, "\n    }");
+        if (i < cfg->output_count - 1) fputc(',', f);
+        fputc('\n', f);
+    }
+    fprintf(f, "  }\n}\n");
+    fclose(f);
+
+    INFO("Config saved to %s", cfg->config_path);
 }
 
 void config_free(ZpConfig *cfg) {

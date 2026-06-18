@@ -18,9 +18,11 @@ typedef struct {
     int output_count;
     char *config_path;        // path to config file (~/.config/zpaper/config.json)
     bool reload;              // --reload flag
+    bool has_cli;             // true if CLI args produced output entries
 } ZpConfig;
 
 int  config_parse(ZpConfig *cfg, int argc, char **argv);
+void config_save(ZpConfig *cfg);
 void config_reload(ZpConfig *cfg);
 void config_free(ZpConfig *cfg);
 void config_print(ZpConfig *cfg); // debug print

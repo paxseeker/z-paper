@@ -108,6 +108,8 @@ int main(int argc, char **argv) {
     setup_inotify();
     output_manager_apply_config(&g_output_mgr, &g_wl, &g_config);
 
+    if (g_config.has_cli) config_save(&g_config);
+
     while (g_wl.running) {
         struct pollfd fds[2];
         int nfds = 0;
