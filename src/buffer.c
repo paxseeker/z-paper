@@ -52,10 +52,10 @@ struct wl_buffer *buffer_create(struct wl_shm *shm, ZpImage *img) {
     }
 
     munmap(data, size);
+    close(fd);
 
     struct wl_shm_pool *pool = wl_shm_create_pool(shm, fd, (int32_t)size);
-    close(fd);
-    if (!pool) return NULL;
+    if (!pool) { close(fd); return NULL; }
 
     struct wl_buffer *buffer = wl_shm_pool_create_buffer(pool, 0,
         img->width, img->height, stride,
