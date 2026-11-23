@@ -37,6 +37,10 @@ Or with a config file:
 ./build/src/zpaper --config ~/.config/zpaper/config.json
 ```
 
+Running the CLI (e.g. `--output ... --image ...`) while a daemon is already
+running will update the config file and signal the running daemon to reload,
+then exit — only one daemon stays alive.
+
 ### Fit modes
 
 | Mode | Behavior |

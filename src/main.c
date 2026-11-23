@@ -7,6 +7,7 @@
 #include <poll.h>
 #include <errno.h>
 #include <sys/inotify.h>
+#include <sys/stat.h>
 #include <limits.h>
 
 #define Z_LOG_IMPLEMENTATION
@@ -21,6 +22,40 @@ static ZpOutputManager g_output_mgr;
 static ZpConfig g_config;
 static int g_inotify_fd = -1;
 static bool g_needs_reload = false;
+static char g_pid_path[1024];
+
+/* Returns pid of a running daemon via $XDG_RUNTIME_DIR/zpaper.pid, or 0. */
+static pid_t find_running_daemon(void) {
+    const char *runtime = getenv("XDG_RUNTIME_DIR");
+    if (!runtime) return 0;
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/zpaper.pid", runtime);
+    FILE *f = fopen(path, "r");
+    if (!f) return 0;
+    pid_t pid = 0;
+    if (fscanf(f, "%d", &pid) != 1) pid = 0;
+    fclose(f);
+    if (pid <= 0) return 0;
+    if (kill(pid, 0) != 0) return 0; // not running (or not ours)
+    return pid;
+}
+
+static void write_pid_file(void) {
+    const char *runtime = getenv("XDG_RUNTIME_DIR");
+    if (!runtime) return;
+    snprintf(g_pid_path, sizeof(g_pid_path), "%s/zpaper.pid", runtime);
+    FILE *f = fopen(g_pid_path, "w");
+    if (!f) {
+        WARN("Cannot write pid file: %s", g_pid_path);
+        return;
+    }
+    fprintf(f, "%d\n", (int)getpid());
+    fclose(f);
+}
+
+static void remove_pid_file(void) {
+    if (g_pid_path[0]) unlink(g_pid_path);
+}
 
 static void handle_signal_exit(int sig) {
     (void)sig;
@@ -91,6 +126,21 @@ int main(int argc, char **argv) {
         return 0;
     }
 
+    /* If a daemon is already running, delegate to it: persist config and
+     * signal a reload, then exit. The daemon's inotify watch picks up the
+     * config change automatically. */
+    if (!g_config.reload) {
+        pid_t daemon = find_running_daemon();
+        if (daemon > 0) {
+            INFO("Daemon running (pid %d), asking it to reload", (int)daemon);
+            if (g_config.has_cli) config_save(&g_config);
+            kill(daemon, SIGUSR1);
+            config_free(&g_config);
+            Z_LOG_EXIT();
+            return 0;
+        }
+    }
+
     output_manager_init(&g_output_mgr);
 
     g_wl.output_mgr_data = &g_output_mgr;
@@ -109,6 +159,7 @@ int main(int argc, char **argv) {
     output_manager_apply_config(&g_output_mgr, &g_wl, &g_config);
 
     if (g_config.has_cli) config_save(&g_config);
+    write_pid_file();
 
     while (g_wl.running) {
         struct pollfd fds[2];
@@ -148,6 +199,7 @@ int main(int argc, char **argv) {
         if (g_needs_reload) reload_wallpapers();
     }
 
+    remove_pid_file();
     output_manager_destroy(&g_output_mgr);
     wayland_destroy(&g_wl);
     config_free(&g_config);
