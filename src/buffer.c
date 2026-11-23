@@ -52,10 +52,12 @@ struct wl_buffer *buffer_create(struct wl_shm *shm, ZpImage *img) {
     }
 
     munmap(data, size);
-    close(fd);
 
+    // Note: do NOT close fd here. wl_shm_create_pool dups the fd internally,
+    // so it must remain valid for the duration of the call.
     struct wl_shm_pool *pool = wl_shm_create_pool(shm, fd, (int32_t)size);
-    if (!pool) { close(fd); return NULL; }
+    close(fd);
+    if (!pool) return NULL;
 
     struct wl_buffer *buffer = wl_shm_pool_create_buffer(pool, 0,
         img->width, img->height, stride,
