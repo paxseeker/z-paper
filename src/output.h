@@ -19,6 +19,10 @@ typedef struct {
     bool ready;                 /* name + mode received */
     ZpWallpaper *wallpaper;
     struct ZpImage *image;
+    char *applied_image_path;   /* config currently shown on this output */
+    char *applied_mode;
+    long long applied_mtime_ns;
+    long long applied_size;
 } ZpOutput;
 
 typedef struct {

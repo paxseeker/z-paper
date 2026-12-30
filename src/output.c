@@ -8,6 +8,24 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+
+static void output_clear_wallpaper(ZpOutput *out) {
+    if (out->wallpaper) {
+        wallpaper_destroy(out->wallpaper);
+        out->wallpaper = NULL;
+    }
+    free(out->applied_image_path);
+    out->applied_image_path = NULL;
+    free(out->applied_mode);
+    out->applied_mode = NULL;
+    out->applied_mtime_ns = 0;
+    out->applied_size = 0;
+}
+
+static long long stat_mtime_ns(const struct stat *st) {
+    return (long long)st->st_mtim.tv_sec * 1000000000LL + st->st_mtim.tv_nsec;
+}
 
 /* ---- wl_output listener ---- */
 
@@ -89,7 +107,7 @@ void output_manager_global_remove(void *mgr_ptr, uint32_t wl_name) {
     ZpOutput *out, *tmp;
     wl_list_for_each_safe(out, tmp, &mgr->outputs, link) {
         if (out->wl_name == wl_name) {
-            if (out->wallpaper) wallpaper_destroy(out->wallpaper);
+            output_clear_wallpaper(out);
             if (out->image) image_free(out->image);
             wl_list_remove(&out->link);
             free(out->name);
@@ -108,8 +126,7 @@ void output_manager_apply_config(ZpOutputManager *mgr,
     wl_list_for_each(out, &mgr->outputs, link) {
         if (!out->ready || !out->name) continue;
 
-        if (out->wallpaper) { wallpaper_destroy(out->wallpaper); out->wallpaper = NULL; }
-        if (out->image)     { image_free(out->image);           out->image = NULL; }
+        if (out->image) { image_free(out->image); out->image = NULL; }
 
         const char *img_path = NULL;
         const char *mode = cfg->default_mode;
@@ -121,7 +138,32 @@ void output_manager_apply_config(ZpOutputManager *mgr,
                 break;
             }
         }
-        if (!img_path) continue;
+
+        if (!img_path) {
+            if (out->wallpaper) output_clear_wallpaper(out);
+            continue;
+        }
+
+        struct stat st;
+        bool have_stat = (stat(img_path, &st) == 0);
+        long long mtime_ns = have_stat ? stat_mtime_ns(&st) : 0;
+        long long file_size = have_stat ? (long long)st.st_size : 0;
+
+        /* Keep untouched outputs' surfaces alive. Recreating them would
+         * re-stack our background surface and cover another wallpaper
+         * program's output. */
+        if (out->wallpaper &&
+            out->applied_image_path &&
+            strcmp(out->applied_image_path, img_path) == 0 &&
+            out->applied_mode &&
+            strcmp(out->applied_mode, mode) == 0 &&
+            have_stat &&
+            out->applied_mtime_ns == mtime_ns &&
+            out->applied_size == file_size) {
+            continue;
+        }
+
+        if (out->wallpaper) output_clear_wallpaper(out);
 
         out->image = image_load(img_path);
         if (!out->image) {
@@ -146,10 +188,14 @@ void output_manager_apply_config(ZpOutputManager *mgr,
 
         if (!out->wallpaper) {
             wl_buffer_destroy(buffer);
-            image_free(out->image); out->image = NULL;
             ERROR("Failed to create wallpaper for %s", out->name);
             continue;
         }
+
+        out->applied_image_path = strdup(img_path);
+        out->applied_mode = strdup(mode);
+        out->applied_mtime_ns = mtime_ns;
+        out->applied_size = file_size;
 
         INFO("Wallpaper set for %s: %s (mode=%s)", out->name, img_path, mode);
     }
@@ -158,7 +204,7 @@ void output_manager_apply_config(ZpOutputManager *mgr,
 void output_manager_destroy_all(ZpOutputManager *mgr) {
     ZpOutput *out, *tmp;
     wl_list_for_each_safe(out, tmp, &mgr->outputs, link) {
-        if (out->wallpaper) wallpaper_destroy(out->wallpaper);
+        output_clear_wallpaper(out);
         if (out->image)     image_free(out->image);
         wl_list_remove(&out->link);
         free(out->name);
